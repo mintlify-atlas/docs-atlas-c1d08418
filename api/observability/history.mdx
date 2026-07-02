@@ -1,7 +1,7 @@
 ---
 title: "GET /api/v1/monitors/:id/history — Monitor Log History"
 sidebarTitle: "GET /:id/history"
-description: "GET /api/v1/monitors/:id/history — Retrieve the 10 most recent health check logs for a monitor, ordered newest first. Includes status, response time, state, and trend."
+description: "Retrieve the 10 most recent health-check log records for a monitor, ordered newest first. Each entry includes status code, response time, trend, and state."
 ---
 
 Every time OpsMind runs a health check — whether triggered by a background cron job or by a direct call to one of the real-time status endpoints — the result is persisted as a row in the `Log` table. This endpoint retrieves the **10 most recent** of those persisted records for a specific monitor, ordered by `timestamp` descending (newest first). The log entries expose the raw HTTP status code, response time in milliseconds, operational state, trend direction, and any network error string that was captured during the probe. This makes the history endpoint the primary tool for spotting patterns such as recurring degradation windows, flapping services, or prolonged outages.

@@ -103,9 +103,9 @@ Returned when the `:id` path parameter cannot be parsed as an integer.
 }
 ```
 
-### 404 — Monitor Not Found
+### 500 — Monitor Not Found (Non-Existent ID)
 
-Returned when no monitor with the provided ID exists in the database. This response is surfaced from Prisma when the `update` operation targets a non-existent record.
+The update controller does **not** perform an existence check before calling `prisma.monitor.update`. If no monitor exists for the given ID, Prisma throws a `P2025` record-not-found error, which is caught by the generic error handler and returned as a `500 Internal Server Error`. There is no clean `404` response for this case.
 
 ```json
 {
@@ -115,10 +115,11 @@ Returned when no monitor with the provided ID exists in the database. This respo
 ```
 
 <Info>
-  OpsMind currently relies on Prisma's `P2025` record-not-found error to
-  surface 404-equivalent conditions during an update. If a monitor with the
-  given ID does not exist, the request will fail with a `500` response wrapping
-  the underlying Prisma error.
+  Unlike the delete endpoint, the update endpoint does not pre-check whether
+  the monitor exists before attempting the write. If the ID is valid but
+  refers to a monitor that does not exist, the response will be `500`, not
+  `404`. Callers should use `GET /api/v1/monitors` to verify the ID before
+  issuing an update.
 </Info>
 
 ### 409 — URL Already in Use

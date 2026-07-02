@@ -1,10 +1,10 @@
 ---
 title: "GET /api/v1/monitors/status/:site — Single Monitor Status"
 sidebarTitle: "GET /status/:site"
-description: "GET /api/v1/monitors/status/:site — Run a live health check on a specific monitor looked up by name (case-insensitive). Returns status, trend, state, and response details."
+description: "Run a live health check on a single monitor looked up by name (case-insensitive). Returns the persisted Log record with status, trend, state, and timing."
 ---
 
-This endpoint targets a single monitor by its `name` field and executes a real-time HTTP probe against the monitor's registered URL. The name lookup is performed with Prisma's `mode: "insensitive"` option, so the match is always case-insensitive. Once the monitor is located, `checker.js` fires an HTTP GET with a 5-second timeout, and `analyzer.js` computes the full analysis result — including trend direction, operational state, response time, and a plain-language description of the HTTP status code — by comparing the fresh probe data against the most recent log entry for that monitor. The result is persisted to the `Log` table and returned directly to the caller.
+This endpoint targets a single monitor by its `name` field and executes a real-time HTTP probe against the monitor's registered URL. The name lookup is performed with Prisma's `mode: "insensitive"` option, so the match is always case-insensitive. Once the monitor is located, `checker.js` fires an HTTP GET with a 5-second timeout and `analyzer.js` derives the operational `state` and `trend` by comparing the fresh probe against the most recent existing log entry. The outcome is written to the `Log` table via `prisma.log.create`, and the resulting saved record — the `Log` row — is returned directly to the caller.
 
 ## Endpoint
 
@@ -54,7 +54,7 @@ const data = await response.json();
 
 ### 200 — Success
 
-Returns a JSON object with a `success` flag and a `data` object containing the full health check result for the requested monitor.
+Returns a JSON object with a `success` flag and a `data` object containing the persisted `Log` record created by this health check run.
 
 ```json
 {
@@ -68,15 +68,19 @@ Returns a JSON object with a `success` flag and a `data` object containing the f
 </ResponseField>
 
 <ResponseField name="data" type="object">
-  The health check result for the matched monitor.
+  The `Log` record written to the database during this health check. Fields match the `Log` model in `schema.prisma`.
 
-  <Expandable title="Health check result fields">
-    <ResponseField name="url" type="string">
-      The URL that was probed, as stored in the monitor record.
+  <Expandable title="Log record fields">
+    <ResponseField name="id" type="integer">
+      The auto-incrementing primary key of the newly created log entry in the `Log` table.
+    </ResponseField>
+
+    <ResponseField name="monitorId" type="integer">
+      Foreign key referencing the parent `Monitor` record that was checked.
     </ResponseField>
 
     <ResponseField name="status" type="integer">
-      The HTTP response code returned by the target service. Common values:
+      The raw HTTP response code captured during the probe. Common values:
 
       | Code | Meaning |
       |------|---------|
@@ -86,23 +90,12 @@ Returns a JSON object with a `success` flag and a `data` object containing the f
       | `0`   | No response — connection timed out or refused |
     </ResponseField>
 
-    <ResponseField name="message" type="string">
-      A concise, human-readable interpretation of the HTTP status code. Derived from a lookup table in `analyzer.js`. Examples:
-
-      - `"OK - Service Operational"` — status `200`
-      - `"Resource Not Found"` — status `404`
-      - `"Internal Server Error"` — status `500`
-      - `"No Response"` — status `0`
-      - `"Unknown code"` — any other HTTP status code
+    <ResponseField name="responseTime" type="integer">
+      The time in **milliseconds** elapsed between sending the probe request and receiving the response (or hitting the timeout). Measured by `checker.js` using `Date.now()` before and after the Axios call.
     </ResponseField>
 
-    <ResponseField name="details" type="string">
-      A more descriptive explanation of the HTTP status code. Examples:
-
-      - `"Successful response. The service responded correctly."` — status `200`
-      - `"Error 404: The requested resource could not be found."` — status `404`
-      - `"Error 500: The target server encountered an error or failed."` — status `500`
-      - `"The service did not respond or there is a connection timeout."` — status `0`
+    <ResponseField name="error" type="string | null">
+      The error message string if the HTTP probe threw a network-level exception (e.g., `"connect ECONNREFUSED"`, `"timeout of 5000ms exceeded"`). `null` when the probe completed without a network-level error, even if a non-2xx HTTP status code was returned.
     </ResponseField>
 
     <ResponseField name="trend" type="TrendStatus enum">
@@ -116,10 +109,6 @@ Returns a JSON object with a `success` flag and a `data` object containing the f
       | `OFFLINE` | Service has been unreachable across consecutive checks |
     </ResponseField>
 
-    <ResponseField name="responseTime" type="integer">
-      The time in **milliseconds** elapsed between sending the probe request and receiving the response (or hitting the timeout). Measured by `checker.js` using `Date.now()` before and after the Axios call.
-    </ResponseField>
-
     <ResponseField name="state" type="ServiceStatus enum">
       The current operational state of the monitor, derived from the live probe result. Possible values:
 
@@ -131,8 +120,8 @@ Returns a JSON object with a `success` flag and a `data` object containing the f
       | `PENDING` | No prior log record exists for this monitor |
     </ResponseField>
 
-    <ResponseField name="error" type="string | null">
-      The error message string if the HTTP probe threw an exception (e.g., `"connect ECONNREFUSED"`, `"timeout of 5000ms exceeded"`). `null` when the probe completed without a network-level error, even if a non-2xx HTTP status code was returned.
+    <ResponseField name="timestamp" type="datetime">
+      ISO 8601 UTC timestamp set by Prisma's `@default(now())` when the log row was inserted. Represents when the health check was recorded. Example: `"2025-07-14T10:32:05.000Z"`.
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -143,14 +132,14 @@ Returns a JSON object with a `success` flag and a `data` object containing the f
 {
   "success": true,
   "data": {
-    "url": "https://payments.internal.example.com/health",
+    "id": 204,
+    "monitorId": 7,
     "status": 200,
-    "message": "OK - Service Operational",
-    "details": "Successful response. The service responded correctly.",
-    "trend": "RECOVERED",
     "responseTime": 312,
+    "error": null,
+    "trend": "RECOVERED",
     "state": "UP",
-    "error": null
+    "timestamp": "2025-07-14T10:32:05.000Z"
   }
 }
 ```

@@ -1,6 +1,6 @@
 ---
 title: "POST /api/v1/auth/login — Authenticate and Get JWT"
-sidebarTitle: "POST /login"
+sidebarTitle: "Login"
 description: "POST /api/v1/auth/login — Authenticate with email and password. Returns a signed JWT valid for 1 hour to use as Bearer token on all protected endpoints."
 ---
 
@@ -43,7 +43,7 @@ curl -X POST https://opsmind-e07b.onrender.com/api/v1/auth/login \
 
 **HTTP 200 OK**
 
-The JWT is returned as a plain string in the `data` field.
+The JWT is returned as a plain string in the `data` field — not as a nested object. Pass this string verbatim as your Bearer token.
 
 ```json
 {
@@ -84,13 +84,15 @@ curl -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." \
 
 ## Error Responses
 
-| HTTP Status | `error` value | Cause |
-|---|---|---|
-| `400` | Zod validation message (e.g. `"Invalid email format"`, `"The password must be at least 6 characters"`) | The request body failed schema validation before the controller ran. |
-| `401` | `"Unauthorized"` | No user was found with the supplied email, **or** the password did not match the stored hash. |
-| `500` | `"Internal server error"` | An unexpected server-side error occurred (e.g. database unavailable). |
+| HTTP Status | Cause |
+|---|---|
+| `400` | The request body failed Zod schema validation before the controller ran. |
+| `401` | No user was found with the supplied email, **or** the password did not match the stored hash. |
+| `500` | An unexpected server-side error occurred (e.g. database unavailable). |
 
 **Example 401 — invalid credentials**
+
+Both an unrecognised email and a correct email with a wrong password return the same generic response, preventing user enumeration:
 
 ```json
 {
@@ -101,10 +103,17 @@ curl -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." \
 
 **Example 400 — Zod validation failure**
 
+The validation middleware intercepts malformed requests before the controller runs and returns a structured error listing every failing field:
+
 ```json
 {
-  "success": false,
-  "error": "Invalid email format"
+  "message": "Validation error",
+  "errors": [
+    {
+      "field": "email",
+      "message": "Invalid email format"
+    }
+  ]
 }
 ```
 

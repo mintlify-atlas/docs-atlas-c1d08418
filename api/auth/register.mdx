@@ -1,7 +1,7 @@
 ---
-title: "POST /api/v1/auth/register — Register a New User"
-sidebarTitle: "POST /register"
-description: "POST /api/v1/auth/register — Create a new OpsMind user account. Accepts email and password, validates with Zod, returns user ID and email on success."
+title: "Register a New OpsMind User Account"
+sidebarTitle: "Register"
+description: "Create a new OpsMind account with POST /api/v1/auth/register. Accepts email and password, validates with Zod, hashes with bcrypt, returns user ID and email."
 ---
 
 The register endpoint creates a new OpsMind user account. It accepts an email and password in the request body, runs them through Zod schema validation, checks that no account with the same email already exists, hashes the password with bcryptjs, and persists the new user via Prisma. On success it returns the newly created user's database ID and email. No authentication token is required to call this endpoint.
@@ -78,13 +78,14 @@ curl -X POST https://opsmind-e07b.onrender.com/api/v1/auth/register \
 
 ## Error Responses
 
-| HTTP Status | `error` value | Cause |
-|---|---|---|
-| `400` | `"User with this email already exists"` | An account with the supplied email is already in the database. |
-| `400` | Zod validation message (e.g. `"Invalid email format"`, `"The password must be at least 6 characters"`) | The request body failed schema validation before reaching the controller. |
-| `500` | `"Failed to create user"` | An unexpected server-side error occurred (e.g. database unavailable). |
+| HTTP Status | Cause |
+|---|---|
+| `400` | An account with the supplied email is already in the database, or the request body failed Zod schema validation. |
+| `500` | An unexpected server-side error occurred (e.g. database unavailable). |
 
 **Example 400 — duplicate email**
+
+The controller returns this shape when the email is already registered:
 
 ```json
 {
@@ -95,10 +96,17 @@ curl -X POST https://opsmind-e07b.onrender.com/api/v1/auth/register \
 
 **Example 400 — Zod validation failure**
 
+The validation middleware intercepts malformed requests before the controller runs and returns a structured error listing every failing field:
+
 ```json
 {
-  "success": false,
-  "error": "Invalid email format"
+  "message": "Validation error",
+  "errors": [
+    {
+      "field": "email",
+      "message": "Invalid email format"
+    }
+  ]
 }
 ```
 

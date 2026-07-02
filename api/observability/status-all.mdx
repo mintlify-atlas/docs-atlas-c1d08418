@@ -1,7 +1,7 @@
 ---
 title: "GET /api/v1/monitors/status/all — Status of All Monitors"
 sidebarTitle: "GET /status/all"
-description: "GET /api/v1/monitors/status/all — Trigger a live HTTP health check for every registered monitor and return their current status, trend, and response time."
+description: "Trigger a live HTTP health check for every registered monitor and return each one's current status code, trend direction, and operational state."
 ---
 
 When you call this endpoint, OpsMind iterates over every monitor stored in the database and fires a real-time HTTP GET request to each registered URL — no cached results are served. Each probe is executed sequentially using `checker.js`, which enforces a 5-second per-request timeout. The raw HTTP result is then fed into the trend analyzer (`analyzer.js`), which computes a `state` and a `trend` by comparing the current check against the last persisted log entry for that monitor. The final per-monitor snapshot is written to the `Log` table before being included in the response, so calling this endpoint also advances each monitor's historical record.

@@ -1,7 +1,7 @@
 ---
 title: "Deploy OpsMind with Docker and Manage in Production"
 sidebarTitle: "Deployment"
-description: "Deploy OpsMind locally with Docker Compose and to production on any platform. Covers container setup, environment variables, database migrations, and the CI pipeline."
+description: "Deploy OpsMind locally with Docker Compose and to production on any platform. Covers environment variables, database migrations, and the CI pipeline."
 ---
 
 OpsMind ships as a fully containerised application. A single `docker-compose.yml` spins up both the Postgres database and the API server with one command, making local development and staging environments easy to reproduce. For production, the same Dockerfile is used by the live instance hosted on Render, and it can be deployed to any Docker-compatible platform with minimal configuration.
