@@ -1,0 +1,154 @@
+---
+title: "GET /api/v1/monitors — List All Monitors"
+sidebarTitle: "GET /monitors"
+description: "GET /api/v1/monitors — Retrieve all registered monitors. Requires Bearer JWT. Returns an array of monitor objects with status, interval, and timestamps."
+---
+
+The **List Monitors** endpoint returns every monitor registered in OpsMind. Each record reflects the current configuration and last-known health state of a tracked HTTP endpoint. Use this endpoint to build dashboards, populate selection menus, or audit the full set of monitored services before running targeted status checks.
+
+## Endpoint
+
+```
+GET /api/v1/monitors
+```
+
+<Note>
+  Every request to this endpoint must include a valid JWT issued by the OpsMind
+  authentication service. Requests with a missing or expired token receive a
+  `401 Unauthorized` response.
+</Note>
+
+## Request
+
+### Headers
+
+| Header          | Value                  | Required |
+|-----------------|------------------------|----------|
+| `Authorization` | `Bearer <token>`       | ✅ Yes   |
+| `Content-Type`  | `application/json`     | Optional |
+
+### Parameters
+
+This endpoint does not accept any query parameters or a request body.
+
+### Curl Example
+
+```bash
+curl --request GET \
+  --url https://your-opsmind-host/api/v1/monitors \
+  --header "Authorization: Bearer <your_jwt_token>"
+```
+
+---
+
+## Response
+
+### 200 — Success
+
+Returns a JSON envelope where `data` is an array of Monitor objects. An empty array is returned when no monitors have been registered yet.
+
+<ResponseField name="success" type="boolean">
+  Always `true` for a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="array">
+  Array of Monitor objects. Each element contains the fields described below.
+
+  <Expandable title="Monitor object fields">
+    <ResponseField name="id" type="integer">
+      Auto-incremented unique identifier for the monitor.
+    </ResponseField>
+
+    <ResponseField name="url" type="string">
+      The HTTP/HTTPS endpoint being monitored. Unique across all monitors in the system.
+    </ResponseField>
+
+    <ResponseField name="name" type="string">
+      Human-readable label for the monitor. This name is used as the lookup key by the
+      `GET /api/v1/monitors/status/:site` endpoint (case-insensitive match).
+    </ResponseField>
+
+    <ResponseField name="isActive" type="boolean">
+      Whether the monitor is currently active. Defaults to `true` on creation.
+    </ResponseField>
+
+    <ResponseField name="checkInterval" type="integer">
+      How often OpsMind checks the endpoint, in seconds. Defaults to `300` (five minutes).
+    </ResponseField>
+
+    <ResponseField name="lastStatus" type="enum">
+      The last recorded service status produced by the monitoring engine. One of:
+
+      | Value       | Meaning                                               |
+      |-------------|-------------------------------------------------------|
+      | `UP`        | The endpoint responded successfully.                  |
+      | `DOWN`      | The endpoint is unreachable or returned a failure.    |
+      | `DEGRADED`  | The endpoint responded but with elevated response time or errors. |
+      | `PENDING`   | No check has been completed yet (default on creation). |
+    </ResponseField>
+
+    <ResponseField name="createdAt" type="datetime">
+      ISO 8601 timestamp recording when the monitor was first registered.
+    </ResponseField>
+
+    <ResponseField name="updatedAt" type="datetime">
+      ISO 8601 timestamp of the most recent update to the monitor record.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Sample Response
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 1,
+      "url": "https://api.payments.internal/health",
+      "name": "payments-service",
+      "isActive": true,
+      "checkInterval": 300,
+      "lastStatus": "UP",
+      "createdAt": "2024-11-01T08:00:00.000Z",
+      "updatedAt": "2024-11-15T14:32:10.000Z"
+    },
+    {
+      "id": 2,
+      "url": "https://api.notifications.internal/ping",
+      "name": "notifications-service",
+      "isActive": true,
+      "checkInterval": 300,
+      "lastStatus": "PENDING",
+      "createdAt": "2024-11-10T09:15:00.000Z",
+      "updatedAt": "2024-11-10T09:15:00.000Z"
+    }
+  ]
+}
+```
+
+---
+
+## Error Responses
+
+### 401 — Unauthorized
+
+Returned when the `Authorization` header is absent, malformed, or the token has expired.
+
+```json
+{
+  "success": false,
+  "error": "Unauthorized"
+}
+```
+
+### 500 — Internal Server Error
+
+Returned when an unexpected error occurs while querying the database.
+
+```json
+{
+  "success": false,
+  "error": "Internal server error"
+}
+```

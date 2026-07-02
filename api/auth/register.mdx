@@ -1,0 +1,116 @@
+---
+title: "POST /api/v1/auth/register — Register a New User"
+sidebarTitle: "POST /register"
+description: "POST /api/v1/auth/register — Create a new OpsMind user account. Accepts email and password, validates with Zod, returns user ID and email on success."
+---
+
+The register endpoint creates a new OpsMind user account. It accepts an email and password in the request body, runs them through Zod schema validation, checks that no account with the same email already exists, hashes the password with bcryptjs, and persists the new user via Prisma. On success it returns the newly created user's database ID and email. No authentication token is required to call this endpoint.
+
+## Endpoint
+
+`POST /api/v1/auth/register` — **No authentication required**
+
+## Request Body
+
+<ParamField body="email" type="string" required>
+  A valid email address for the new account. Validated by Zod with `z.string().email()` — malformed addresses are rejected before the request reaches the controller.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The account password. Must be at least 6 characters long. Validated by Zod with `z.string().min(6)`. The value is never stored in plain text — see the note below.
+</ParamField>
+
+## Example Request
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://opsmind-e07b.onrender.com/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email": "dev@example.com", "password": "Secure123!"}'
+```
+
+```json Request Body
+{
+  "email": "dev@example.com",
+  "password": "Secure123!"
+}
+```
+
+</CodeGroup>
+
+## Success Response
+
+**HTTP 201 Created**
+
+```json
+{
+  "success": true,
+  "message": "User created successfully",
+  "data": {
+    "user": 1,
+    "email": "dev@example.com"
+  }
+}
+```
+
+<ResponseField name="success" type="boolean">
+  Always `true` on a successful registration.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation — `"User created successfully"`.
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Contains the new user record summary.
+
+  <Expandable title="data fields">
+    <ResponseField name="data.user" type="integer">
+      The auto-incremented database ID assigned to the new user.
+    </ResponseField>
+
+    <ResponseField name="data.email" type="string">
+      The email address that was registered.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Error Responses
+
+| HTTP Status | `error` value | Cause |
+|---|---|---|
+| `400` | `"User with this email already exists"` | An account with the supplied email is already in the database. |
+| `400` | Zod validation message (e.g. `"Invalid email format"`, `"The password must be at least 6 characters"`) | The request body failed schema validation before reaching the controller. |
+| `500` | `"Failed to create user"` | An unexpected server-side error occurred (e.g. database unavailable). |
+
+**Example 400 — duplicate email**
+
+```json
+{
+  "success": false,
+  "error": "User with this email already exists"
+}
+```
+
+**Example 400 — Zod validation failure**
+
+```json
+{
+  "success": false,
+  "error": "Invalid email format"
+}
+```
+
+**Example 500 — internal error**
+
+```json
+{
+  "success": false,
+  "error": "Failed to create user"
+}
+```
+
+<Note>
+  Passwords are **never stored in plain text**. Before the user record is written to the database, the password is hashed using **bcryptjs** with a freshly generated salt at **10 rounds** (`bcrypt.genSalt(10)`). Only the resulting hash is persisted, so even a full database leak does not expose raw passwords.
+</Note>

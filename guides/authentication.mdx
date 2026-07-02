@@ -1,0 +1,186 @@
+---
+title: "Authenticate with OpsMind Using JWT"
+sidebarTitle: "Authentication"
+description: "Register a user, obtain a JWT from the login endpoint, and include it as a Bearer token to access all protected OpsMind monitor endpoints."
+---
+
+OpsMind uses **JSON Web Tokens (JWT)** for stateless authentication. Every monitor endpoint is protected by the `verifyToken` middleware, which requires a valid `Bearer` token in the `Authorization` header of each request. Tokens are signed with a server-side secret and expire after **1 hour**, keeping your credentials short-lived and your API surface secure.
+
+## Register a new user
+
+Create an account by sending a `POST` request to `/api/v1/auth/register` with your email and password. The email must be a valid address and the password must be at least 6 characters — these constraints are enforced by the Zod validation schema before the request ever reaches the database.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://opsmind-e07b.onrender.com/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "you@example.com",
+    "password": "supersecret"
+  }'
+```
+
+```json Request body
+{
+  "email": "you@example.com",
+  "password": "supersecret"
+}
+```
+
+</CodeGroup>
+
+**Success — `201 Created`**
+
+```json Response
+{
+  "success": true,
+  "message": "User created successfully",
+  "data": {
+    "user": 1,
+    "email": "you@example.com"
+  }
+}
+```
+
+**Error cases**
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | A user with that email already exists (`"User with this email already exists"`) |
+| `400`  | Validation failure — invalid email format (`"Invalid email format"`) |
+| `400`  | Validation failure — password shorter than 6 characters (`"The password must be at least 6 characters"`) |
+| `500`  | Unexpected server error |
+
+## Log in and obtain a token
+
+Exchange your credentials for a JWT by calling `POST /api/v1/auth/login`. The token is returned as a plain string in the `data` field of the response body.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://opsmind-e07b.onrender.com/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "you@example.com",
+    "password": "supersecret"
+  }'
+```
+
+```json Request body
+{
+  "email": "you@example.com",
+  "password": "supersecret"
+}
+```
+
+</CodeGroup>
+
+**Success — `200 OK`**
+
+```json Response
+{
+  "success": true,
+  "data": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6MSwiZW1haWwiOiJ5b3VAZXhhbXBsZS5jb20iLCJpYXQiOjE3MDA..."
+}
+```
+
+**Error cases**
+
+| Status | Condition |
+|--------|-----------|
+| `401`  | Email not found or password does not match (`"Unauthorized"`) |
+| `500`  | Unexpected server error |
+
+## Using the token
+
+Copy the string from `data` and attach it to every subsequent request in the `Authorization` header using the `Bearer` scheme.
+
+```bash cURL — authenticated request
+curl https://opsmind-e07b.onrender.com/api/v1/monitors \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+```
+
+<Warning>
+  Tokens expire **1 hour** after they are issued (`expiresIn: '1h'`). After expiry, protected endpoints return `401 Invalid token`. You must call `POST /api/v1/auth/login` again to obtain a fresh token. Build your client to detect `401` responses and refresh the token automatically.
+</Warning>
+
+### End-to-end example
+
+The following walkthrough shows a full register → login → use-token flow in one sequence.
+
+<Steps>
+  <Step title="Register a new account">
+    ```bash cURL
+    curl -X POST https://opsmind-e07b.onrender.com/api/v1/auth/register \
+      -H "Content-Type: application/json" \
+      -d '{"email": "you@example.com", "password": "supersecret"}'
+    ```
+  </Step>
+
+  <Step title="Log in and capture the token">
+    ```bash cURL
+    TOKEN=$(curl -s -X POST https://opsmind-e07b.onrender.com/api/v1/auth/login \
+      -H "Content-Type: application/json" \
+      -d '{"email": "you@example.com", "password": "supersecret"}' \
+      | jq -r '.data')
+    ```
+  </Step>
+
+  <Step title="Use the token to list monitors">
+    ```bash cURL
+    curl https://opsmind-e07b.onrender.com/api/v1/monitors \
+      -H "Authorization: Bearer $TOKEN"
+    ```
+  </Step>
+</Steps>
+
+## How JWT verification works
+
+Every protected route in OpsMind passes through the `verifyToken` middleware before it reaches a controller. Understanding this flow helps you debug `401` errors quickly.
+
+<Steps>
+  <Step title="Read the Authorization header">
+    The middleware reads `req.headers.authorization`. If the header is missing or does not start with `"Bearer "`, it immediately returns `401 Access denied. Token not provided.`
+  </Step>
+
+  <Step title="Extract the token string">
+    The token is extracted by splitting the header value on the space character — `header.split(" ")[1]` — discarding the `"Bearer"` prefix.
+  </Step>
+
+  <Step title="Verify the signature">
+    `jwt.verify(token, process.env.JWT_SECRET)` is called. If the token is valid and unexpired, the decoded payload `{ id, email }` is attached to `req.user` and `next()` is called to continue the request lifecycle.
+  </Step>
+
+  <Step title="Handle invalid tokens">
+    If verification throws for any reason — bad signature, expired token, malformed string — the middleware catches the error and returns `401 Invalid token`. No further middleware or controller code runs.
+  </Step>
+</Steps>
+
+```js verifyToken middleware (src/middlewares/authMiddleware.js)
+import jwt from "jsonwebtoken";
+
+export const verifyToken = async (req, res, next) => {
+  const header = req.headers.authorization;
+
+  if (!header || !header.startsWith("Bearer ")) {
+    return res.status(401).json({
+      success: false,
+      error: "Access denied. Token not provided.",
+    });
+  }
+
+  const token = header.split(" ")[1];
+
+  try {
+    const verify = jwt.verify(token, process.env.JWT_SECRET);
+    req.user = verify;
+    next();
+  } catch (error) {
+    return res.status(401).json({
+      success: false,
+      error: "Invalid token",
+    });
+  }
+};
+```

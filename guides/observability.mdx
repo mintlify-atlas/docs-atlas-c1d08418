@@ -1,0 +1,197 @@
+---
+title: "Monitor Service Health and View History in OpsMind"
+sidebarTitle: "Observability"
+description: "Use OpsMind's observability endpoints to query real-time service status, check individual service health, and retrieve the last 10 log entries per monitor."
+---
+
+OpsMind exposes three observability endpoints that give you an instant window into the health of every service you track. The **status/all** endpoint fires a live HTTP probe against every registered monitor and returns results in one call. The **status/:site** endpoint lets you inspect a single service by name. The **history** endpoint surfaces the last 10 check logs for any monitor, giving you a short-horizon time series of status codes, response times, and trend signals. All three endpoints require a valid `Authorization: Bearer <token>` header.
+
+<Info>
+  OpsMind runs a background **cron worker every 5 minutes** that calls `executeMonitorCheck` for each active monitor. This means your history is continuously populated — even when no one calls these endpoints directly. By the time you query history for a monitor, there are already automated entries in the log.
+</Info>
+
+## Real-time status for all monitors
+
+`GET /api/v1/monitors/status/all` runs a **live HTTP check** against every monitor registered in the system. It does not read cached data — each call in the response array reflects a fresh probe made at request time. Use this endpoint for dashboards, alerting webhooks, or any integration that needs an up-to-the-second view across your entire fleet.
+
+```bash cURL
+curl https://opsmind-e07b.onrender.com/api/v1/monitors/status/all \
+  -H "Authorization: Bearer <token>"
+```
+
+**Success — `200 OK`**
+
+```json Response
+{
+  "success": true,
+  "data": [
+    {
+      "id": 1,
+      "name": "Main API",
+      "url": "https://api.myapp.com/health",
+      "status": 200,
+      "message": "OK",
+      "trend": "STABLE",
+      "state": "UP"
+    },
+    {
+      "id": 2,
+      "name": "Dashboard",
+      "url": "https://dashboard.myapp.com",
+      "status": 503,
+      "message": "Service Unavailable",
+      "trend": "DROP_DETECTED",
+      "state": "DOWN"
+    }
+  ]
+}
+```
+
+**Response fields per monitor**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | `integer` | Monitor primary key |
+| `name` | `string` | Monitor display name |
+| `url` | `string` | The endpoint that was probed |
+| `status` | `integer` | HTTP status code returned by the probe |
+| `message` | `string` | Human-readable status message from the probe |
+| `trend` | `TrendStatus` | Directional signal: `STABLE`, `RECOVERED`, `DROP_DETECTED`, `OFFLINE` |
+| `state` | `ServiceStatus` | Current health state: `UP`, `DOWN`, `DEGRADED`, `PENDING` |
+
+## Status for a single monitor by name
+
+`GET /api/v1/monitors/status/:site` runs the same live probe as the bulk endpoint, but targets a single monitor looked up by its `name` field. The lookup is **case-insensitive**, so `"Payment API"`, `"payment api"`, and `"PAYMENT API"` all resolve to the same monitor.
+
+```bash cURL
+curl "https://opsmind-e07b.onrender.com/api/v1/monitors/status/payment%20api" \
+  -H "Authorization: Bearer <token>"
+```
+
+**Success — `200 OK`**
+
+```json Response
+{
+  "success": true,
+  "data": {
+    "id": 3,
+    "status": 200,
+    "responseTime": 142,
+    "error": null,
+    "trend": "STABLE",
+    "state": "UP",
+    "timestamp": "2025-01-15T10:45:00.000Z",
+    "monitorId": 3
+  }
+}
+```
+
+**Error cases**
+
+| Status | Condition |
+|--------|-----------|
+| `404`  | No monitor whose `name` matches `:site` (case-insensitive) — `"Site not monitored"` |
+| `401`  | Missing or invalid JWT token |
+| `500`  | Error during probe execution |
+
+## Monitor history
+
+`GET /api/v1/monitors/:id/history` returns the **last 10 `Log` records** for the specified monitor, ordered newest first. Each log entry is written by `executeMonitorCheck` — either via the cron worker or when a status endpoint is called.
+
+```bash cURL
+curl https://opsmind-e07b.onrender.com/api/v1/monitors/1/history \
+  -H "Authorization: Bearer <token>"
+```
+
+**Success — `200 OK`**
+
+```json Response
+{
+  "success": true,
+  "data": [
+    {
+      "id": 198,
+      "status": 200,
+      "responseTime": 134,
+      "error": null,
+      "trend": "STABLE",
+      "state": "UP",
+      "timestamp": "2025-01-15T11:00:00.000Z",
+      "monitorId": 1
+    },
+    {
+      "id": 197,
+      "status": 200,
+      "responseTime": 148,
+      "error": null,
+      "trend": "RECOVERED",
+      "state": "UP",
+      "timestamp": "2025-01-15T10:55:00.000Z",
+      "monitorId": 1
+    },
+    {
+      "id": 196,
+      "status": 503,
+      "responseTime": 5001,
+      "error": "Service Unavailable",
+      "trend": "DROP_DETECTED",
+      "state": "DOWN",
+      "timestamp": "2025-01-15T10:50:00.000Z",
+      "monitorId": 1
+    },
+    {
+      "id": 195,
+      "status": 200,
+      "responseTime": 122,
+      "error": null,
+      "trend": "STABLE",
+      "state": "UP",
+      "timestamp": "2025-01-15T10:45:00.000Z",
+      "monitorId": 1
+    }
+  ]
+}
+```
+
+**Log record fields**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | `integer` | Auto-incremented log entry ID |
+| `status` | `integer` | HTTP status code recorded during this check |
+| `responseTime` | `integer` | Round-trip response time in milliseconds |
+| `error` | `string \| null` | Error detail if the probe failed; `null` on success |
+| `trend` | `TrendStatus` | Directional signal computed relative to the previous check |
+| `state` | `ServiceStatus` | Health classification at the time of this check |
+| `timestamp` | `datetime` | ISO 8601 timestamp when the log was created |
+| `monitorId` | `integer` | Foreign key back to the parent `Monitor` record |
+
+**Error cases**
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | `:id` is not a valid integer |
+| `404`  | No monitor found with the given `id` |
+| `401`  | Missing or invalid JWT token |
+| `500`  | Unexpected server error |
+
+## Interpreting the data
+
+The `trend` and `state` fields work together to give you a nuanced picture of service health over time. `state` is a snapshot — the absolute health classification at a single point in time. `trend` is a delta — it captures how the current check compares to the previous one.
+
+<CardGroup cols={2}>
+  <Card title="STABLE + UP" icon="circle-check">
+    The service has been healthy for consecutive checks. No action needed.
+  </Card>
+  <Card title="DROP_DETECTED + DOWN" icon="circle-xmark">
+    The service just became unreachable or returned an error after a previously healthy check. An **AI Insight** is generated automatically by Gemini when this combination is detected.
+  </Card>
+  <Card title="RECOVERED + UP" icon="arrow-rotate-left">
+    The service has returned to a healthy state after a previous failure. Good signal for incident post-mortems.
+  </Card>
+  <Card title="OFFLINE + DOWN" icon="plug-circle-xmark">
+    The service has been unreachable across multiple consecutive checks. Indicates a sustained outage rather than a transient blip.
+  </Card>
+</CardGroup>
+
+When you see `trend: "DROP_DETECTED"` in a log entry, OpsMind has also queried the **Google Gemini AI** for a root-cause analysis and stored the result as an `AIInsight` linked to that monitor. These insights include a probable cause and a recommended remediation action.

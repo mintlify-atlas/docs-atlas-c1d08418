@@ -1,0 +1,122 @@
+---
+title: "POST /api/v1/auth/login — Authenticate and Get JWT"
+sidebarTitle: "POST /login"
+description: "POST /api/v1/auth/login — Authenticate with email and password. Returns a signed JWT valid for 1 hour to use as Bearer token on all protected endpoints."
+---
+
+The login endpoint authenticates an existing OpsMind user and issues a signed JSON Web Token (JWT). The request body is first validated by Zod, then the controller looks up the user by email, compares the supplied password against the stored bcrypt hash, and — if both checks pass — signs a JWT containing the user's `id` and `email`. The token must be included as a `Bearer` token in the `Authorization` header of every subsequent request to a protected endpoint. No authentication token is required to call this endpoint itself.
+
+## Endpoint
+
+`POST /api/v1/auth/login` — **No authentication required**
+
+## Request Body
+
+<ParamField body="email" type="string" required>
+  The email address of a registered OpsMind account. Validated by Zod with `z.string().email()` — must be a well-formed email address.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The account password. Must be at least 6 characters long (`z.string().min(6)`). The value is compared against the bcrypt hash stored at registration time.
+</ParamField>
+
+## Example Request
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://opsmind-e07b.onrender.com/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "dev@example.com", "password": "Secure123!"}'
+```
+
+```json Request Body
+{
+  "email": "dev@example.com",
+  "password": "Secure123!"
+}
+```
+
+</CodeGroup>
+
+## Success Response
+
+**HTTP 200 OK**
+
+The JWT is returned as a plain string in the `data` field.
+
+```json
+{
+  "success": true,
+  "data": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+}
+```
+
+<ResponseField name="success" type="boolean">
+  Always `true` on a successful login.
+</ResponseField>
+
+<ResponseField name="data" type="string">
+  A signed JWT string. Pass this value verbatim in the `Authorization: Bearer <token>` header of subsequent authenticated requests.
+</ResponseField>
+
+## Token Details
+
+| Property | Value |
+|---|---|
+| Algorithm | HS256 (jsonwebtoken default) |
+| Signing secret | `process.env.JWT_SECRET` (server-side environment variable) |
+| Payload fields | `id` (user database ID), `email` (user email address) |
+| Expiry | `1h` (one hour from issuance) |
+
+<Tip>
+  You can inspect the token payload at [jwt.io](https://jwt.io) during development to verify the `id` and `email` claims embedded at sign time.
+</Tip>
+
+## Using the Token
+
+Include the token as a `Bearer` credential in the `Authorization` header of every request to a protected endpoint:
+
+```bash
+curl -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." \
+  https://opsmind-e07b.onrender.com/api/v1/monitors
+```
+
+## Error Responses
+
+| HTTP Status | `error` value | Cause |
+|---|---|---|
+| `400` | Zod validation message (e.g. `"Invalid email format"`, `"The password must be at least 6 characters"`) | The request body failed schema validation before the controller ran. |
+| `401` | `"Unauthorized"` | No user was found with the supplied email, **or** the password did not match the stored hash. |
+| `500` | `"Internal server error"` | An unexpected server-side error occurred (e.g. database unavailable). |
+
+**Example 401 — invalid credentials**
+
+```json
+{
+  "success": false,
+  "error": "Unauthorized"
+}
+```
+
+**Example 400 — Zod validation failure**
+
+```json
+{
+  "success": false,
+  "error": "Invalid email format"
+}
+```
+
+**Example 500 — internal error**
+
+```json
+{
+  "success": false,
+  "error": "Internal server error"
+}
+```
+
+<Warning>
+  The token **expires after 1 hour**. Once expired, all requests using it will be rejected with a `401 Unauthorized` response. Clients must call `POST /api/v1/auth/login` again with valid credentials to obtain a fresh token before retrying protected endpoints.
+</Warning>

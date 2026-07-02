@@ -1,0 +1,198 @@
+---
+title: "Create and Manage Monitors in OpsMind"
+sidebarTitle: "Managing Monitors"
+description: "Create, list, update, and delete HTTP monitors in OpsMind. Covers the full CRUD lifecycle with request examples and error handling."
+---
+
+Monitors are the core resource in OpsMind. Each monitor tracks a single HTTP endpoint and accumulates a history of status checks, response times, and AI-generated insights. All monitor endpoints are protected by JWT authentication — make sure you include a valid `Authorization: Bearer <token>` header on every request (see the [Authentication guide](/guides/authentication) for details).
+
+<Note>
+  The `isActive` field defaults to `true` and `checkInterval` defaults to `300` seconds (5 minutes). These are the schema defaults used by the background cron worker. You can supply `isActive` and `checkInterval` in the body of a `PATCH` request to override them for a specific monitor.
+</Note>
+
+<Tip>
+  Use descriptive, unique names for your monitors. The `GET /api/v1/monitors/status/:site` endpoint looks up a monitor by its `name` field using a **case-insensitive** match, so a name like `"Payment API"` can be queried as `payment api`, `PAYMENT API`, or any other casing.
+</Tip>
+
+## Create a monitor
+
+Register a new HTTP endpoint for monitoring by sending a `POST` request to `/api/v1/monitors`. Both `name` and `url` are required. OpsMind enforces URL uniqueness across all monitors — attempting to register an already-monitored URL returns a `400` error.
+
+```bash cURL
+curl -X POST https://opsmind-e07b.onrender.com/api/v1/monitors \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Payment API",
+    "url": "https://api.myapp.com/payments/health"
+  }'
+```
+
+**Success — `201 Created`**
+
+```json Response
+{
+  "success": true,
+  "message": "Monitor created successfully",
+  "data": {
+    "id": 4,
+    "url": "https://api.myapp.com/payments/health",
+    "name": "Payment API",
+    "isActive": true,
+    "checkInterval": 300,
+    "lastStatus": "PENDING",
+    "createdAt": "2025-01-15T10:30:00.000Z",
+    "updatedAt": "2025-01-15T10:30:00.000Z"
+  }
+}
+```
+
+**Error cases**
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | `name` or `url` is missing from the request body |
+| `400`  | A monitor with the same `url` already exists |
+| `401`  | Missing or invalid JWT token |
+| `500`  | Unexpected server error |
+
+## List all monitors
+
+Retrieve every registered monitor with a `GET` request to `/api/v1/monitors`. The response contains a flat array of monitor objects — no pagination is applied, so the full list is returned in a single call.
+
+```bash cURL
+curl https://opsmind-e07b.onrender.com/api/v1/monitors \
+  -H "Authorization: Bearer <token>"
+```
+
+**Success — `200 OK`**
+
+```json Response
+{
+  "success": true,
+  "data": [
+    {
+      "id": 1,
+      "url": "https://api.myapp.com/health",
+      "name": "Main API",
+      "isActive": true,
+      "checkInterval": 300,
+      "lastStatus": "UP",
+      "createdAt": "2025-01-10T08:00:00.000Z",
+      "updatedAt": "2025-01-15T10:00:00.000Z"
+    },
+    {
+      "id": 2,
+      "url": "https://dashboard.myapp.com",
+      "name": "Dashboard",
+      "isActive": true,
+      "checkInterval": 300,
+      "lastStatus": "DEGRADED",
+      "createdAt": "2025-01-11T09:00:00.000Z",
+      "updatedAt": "2025-01-15T09:55:00.000Z"
+    }
+  ]
+}
+```
+
+**Monitor object fields**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | `integer` | Auto-incremented primary key |
+| `name` | `string` | Human-readable label for the monitor |
+| `url` | `string` | The HTTP endpoint being monitored (unique) |
+| `isActive` | `boolean` | Whether the cron worker includes this monitor in its checks |
+| `checkInterval` | `integer` | Polling interval in seconds (default `300`) |
+| `lastStatus` | `ServiceStatus` | Most recent status: `UP`, `DOWN`, `DEGRADED`, or `PENDING` |
+| `createdAt` | `datetime` | ISO 8601 timestamp of creation |
+| `updatedAt` | `datetime` | ISO 8601 timestamp of last modification |
+
+## Update a monitor
+
+Partially update a monitor's `name`, `url`, `isActive`, or `checkInterval` using a `PATCH` request to `/api/v1/monitors/:id`. Only the fields you include in the request body are changed — omitted fields remain unchanged.
+
+```bash cURL
+curl -X PATCH https://opsmind-e07b.onrender.com/api/v1/monitors/4 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Payments Health Check",
+    "url": "https://api.myapp.com/v2/payments/health"
+  }'
+```
+
+**Success — `200 OK`**
+
+```json Response
+{
+  "success": true,
+  "message": "Monitor updated successfully",
+  "data": {
+    "id": 4,
+    "url": "https://api.myapp.com/v2/payments/health",
+    "name": "Payments Health Check",
+    "isActive": true,
+    "checkInterval": 300,
+    "lastStatus": "PENDING",
+    "createdAt": "2025-01-15T10:30:00.000Z",
+    "updatedAt": "2025-01-15T11:00:00.000Z"
+  }
+}
+```
+
+**Error cases**
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | `:id` is not a valid integer |
+| `404`  | No monitor found with the given `id` (Prisma record-not-found) |
+| `409`  | The new `url` already belongs to a **different** monitor (`"URL_DUPLICATED"`) |
+| `401`  | Missing or invalid JWT token |
+| `500`  | Unexpected server error |
+
+## Delete a monitor
+
+Permanently remove a monitor and all of its associated data by sending a `DELETE` request to `/api/v1/monitors/:id`. The Prisma schema uses `onDelete: Cascade`, so all `Log` records and `AIInsight` records linked to this monitor are automatically removed from the database in the same operation.
+
+```bash cURL
+curl -X DELETE https://opsmind-e07b.onrender.com/api/v1/monitors/4 \
+  -H "Authorization: Bearer <token>"
+```
+
+**Success — `200 OK`**
+
+```json Response
+{
+  "success": true,
+  "message": "Monitor deleted successfully",
+  "data": {
+    "id": 4,
+    "url": "https://api.myapp.com/v2/payments/health",
+    "name": "Payments Health Check",
+    "isActive": true,
+    "checkInterval": 300,
+    "lastStatus": "PENDING",
+    "createdAt": "2025-01-15T10:30:00.000Z",
+    "updatedAt": "2025-01-15T11:00:00.000Z"
+  }
+}
+```
+
+**Error cases**
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | `:id` is not a valid integer |
+| `404`  | No monitor found with the given `id` |
+| `401`  | Missing or invalid JWT token |
+| `500`  | Unexpected server error |
+
+<CardGroup cols={2}>
+  <Card title="View monitor history" icon="clock-rotate-left" href="/guides/observability#monitor-history">
+    Query the last 10 check logs for any monitor by its ID.
+  </Card>
+  <Card title="Real-time status" icon="signal" href="/guides/observability#real-time-status-for-all-monitors">
+    Run a live health check across all registered monitors at once.
+  </Card>
+</CardGroup>

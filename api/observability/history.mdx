@@ -1,0 +1,219 @@
+---
+title: "GET /api/v1/monitors/:id/history — Monitor Log History"
+sidebarTitle: "GET /:id/history"
+description: "GET /api/v1/monitors/:id/history — Retrieve the 10 most recent health check logs for a monitor, ordered newest first. Includes status, response time, state, and trend."
+---
+
+Every time OpsMind runs a health check — whether triggered by a background cron job or by a direct call to one of the real-time status endpoints — the result is persisted as a row in the `Log` table. This endpoint retrieves the **10 most recent** of those persisted records for a specific monitor, ordered by `timestamp` descending (newest first). The log entries expose the raw HTTP status code, response time in milliseconds, operational state, trend direction, and any network error string that was captured during the probe. This makes the history endpoint the primary tool for spotting patterns such as recurring degradation windows, flapping services, or prolonged outages.
+
+## Endpoint
+
+```
+GET /api/v1/monitors/:id/history
+```
+
+<ParamField header="Authorization" type="string" required>
+  A valid JWT issued by the `/api/v1/auth/login` endpoint.  
+  Format: `Bearer <token>`
+</ParamField>
+
+## Path Parameters
+
+<ParamField path="id" type="integer" required>
+  The numeric primary-key identifier of the monitor whose log history you want to retrieve. Must be a valid integer — the server calls `parseInt()` and returns `400` if the result is `NaN`. You can discover monitor IDs from the `GET /api/v1/monitors` list endpoint.
+</ParamField>
+
+## Request
+
+This endpoint takes no query parameters or request body.
+
+### Example
+
+<CodeGroup>
+```bash cURL
+curl -X GET https://opsmind-e07b.onrender.com/api/v1/monitors/4/history \
+  -H "Authorization: Bearer <token>"
+```
+
+```javascript Node.js (fetch)
+const monitorId = 4;
+const response = await fetch(
+  `https://opsmind-e07b.onrender.com/api/v1/monitors/${monitorId}/history`,
+  {
+    method: "GET",
+    headers: {
+      Authorization: "Bearer <token>",
+    },
+  }
+);
+const data = await response.json();
+```
+</CodeGroup>
+
+## Response
+
+### 200 — Success
+
+Returns a JSON object with a `success` flag and a `data` array of up to 10 `Log` records, ordered by `timestamp` descending.
+
+```json
+{
+  "success": true,
+  "data": [ ... ]
+}
+```
+
+<ResponseField name="success" type="boolean">
+  Always `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="array">
+  Array of up to 10 `Log` table records for the requested monitor, newest first.
+
+  <Expandable title="Log record fields">
+    <ResponseField name="id" type="integer">
+      The auto-incrementing primary key of the log entry in the `Log` table.
+    </ResponseField>
+
+    <ResponseField name="monitorId" type="integer">
+      Foreign key referencing the parent `Monitor` record. Matches the `:id` path parameter used in the request.
+    </ResponseField>
+
+    <ResponseField name="status" type="integer">
+      The raw HTTP response code captured during the probe. Common values:
+
+      | Code | Meaning |
+      |------|---------|
+      | `200` | Service responded successfully |
+      | `404` | Endpoint or resource not found |
+      | `500` | Target server encountered an internal error |
+      | `0`   | No response — connection timed out or was refused |
+    </ResponseField>
+
+    <ResponseField name="responseTime" type="integer">
+      The number of **milliseconds** the probe took from request dispatch to response receipt (or timeout). Stored directly from the `Date.now()` delta measured by `checker.js`.
+    </ResponseField>
+
+    <ResponseField name="error" type="string | null">
+      The raw error message string if the HTTP probe threw a network-level exception (e.g., `"connect ECONNREFUSED 127.0.0.1:3001"`, `"timeout of 5000ms exceeded"`). `null` when the probe completed without a network-level error, even if the service returned a non-2xx HTTP code.
+    </ResponseField>
+
+    <ResponseField name="trend" type="TrendStatus enum">
+      The trend direction computed by `analyzer.js` at the time this log entry was created, by comparing the probe result against the immediately preceding log entry. Possible values:
+
+      | Value | Description |
+      |-------|-------------|
+      | `STABLE` | State is unchanged compared to the previous check |
+      | `DROP_DETECTED` | Service degraded or went offline since the last check |
+      | `RECOVERED` | Service came back up after a prior `DOWN` or `DEGRADED` state |
+      | `OFFLINE` | Service has been unreachable across consecutive checks |
+    </ResponseField>
+
+    <ResponseField name="state" type="ServiceStatus enum">
+      The operational state of the monitor as assessed during this specific check. Possible values:
+
+      | Value | Condition |
+      |-------|-----------|
+      | `UP` | Online and responding within 1500 ms |
+      | `DEGRADED` | Online but response time exceeded 1500 ms |
+      | `DOWN` | Probe failed — no HTTP response received |
+      | `PENDING` | No prior log record existed at the time of this check |
+    </ResponseField>
+
+    <ResponseField name="timestamp" type="datetime">
+      ISO 8601 UTC timestamp set by Prisma's `@default(now())` when the log row was inserted. Represents when the health check was recorded, not when the probe was initiated. Example: `"2025-07-14T10:32:05.000Z"`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Sample Response
+
+The following example shows three consecutive log entries illustrating a drop, an extended outage, and then a recovery:
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 187,
+      "monitorId": 4,
+      "status": 200,
+      "responseTime": 289,
+      "error": null,
+      "trend": "RECOVERED",
+      "state": "UP",
+      "timestamp": "2025-07-14T11:15:02.000Z"
+    },
+    {
+      "id": 186,
+      "monitorId": 4,
+      "status": 0,
+      "responseTime": 5003,
+      "error": "timeout of 5000ms exceeded",
+      "trend": "OFFLINE",
+      "state": "DOWN",
+      "timestamp": "2025-07-14T11:10:01.000Z"
+    },
+    {
+      "id": 185,
+      "monitorId": 4,
+      "status": 500,
+      "responseTime": 1823,
+      "error": null,
+      "trend": "DROP_DETECTED",
+      "state": "DEGRADED",
+      "timestamp": "2025-07-14T11:05:00.000Z"
+    }
+  ]
+}
+```
+
+<Info>
+  Log entries are written by **two sources**: the background cron scheduler (which probes every monitor at its configured `checkInterval`, defaulting to every 5 minutes) and any direct call to the real-time status endpoints (`GET /status/all` or `GET /status/:site`). Both paths run `executeMonitorCheck`, which always persists a new `Log` row before returning. Keep this in mind when interpreting timestamps — gaps smaller than the cron interval indicate manual status checks were made.
+</Info>
+
+## Error Responses
+
+### 400 — Invalid ID Format
+
+Returned when the `:id` path segment cannot be parsed as an integer (e.g., `GET /api/v1/monitors/abc/history`).
+
+```json
+{
+  "success": false,
+  "error": "Invalid ID format"
+}
+```
+
+### 404 — Monitor Not Found
+
+Returned when the provided integer ID does not match any monitor in the database.
+
+```json
+{
+  "success": false,
+  "error": "Monitor not found"
+}
+```
+
+### 401 — Unauthorized
+
+Returned when the `Authorization` header is missing, malformed, or contains an expired or invalid JWT.
+
+```json
+{
+  "success": false,
+  "error": "Unauthorized"
+}
+```
+
+### 500 — Internal Server Error
+
+Returned when an unexpected error occurs while querying the `Log` table.
+
+```json
+{
+  "success": false,
+  "error": "Internal server error"
+}
+```

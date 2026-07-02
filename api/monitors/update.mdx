@@ -1,0 +1,156 @@
+---
+title: "PATCH /api/v1/monitors/:id — Update a Monitor"
+sidebarTitle: "PATCH /monitors/:id"
+description: "PATCH /api/v1/monitors/:id — Update the name or URL of an existing monitor. Requires Bearer JWT and numeric monitor ID. Prevents URL collisions across monitors."
+---
+
+The **Update Monitor** endpoint allows you to modify the `name` or `url` of an existing monitor identified by its numeric ID. Both fields are optional, making this a true partial-update (PATCH) operation — you can change just the name, just the URL, or both in a single request. Before applying changes, OpsMind validates the incoming URL against all other monitors to prevent duplicate entries, returning a clear `409 Conflict` if a collision is detected.
+
+## Endpoint
+
+```
+PATCH /api/v1/monitors/:id
+```
+
+<Note>
+  All requests must include a valid JWT in the `Authorization` header. The
+  `id` path parameter must be a valid integer — non-numeric values are
+  rejected with a `400` before any database query is executed.
+</Note>
+
+## Request
+
+### Headers
+
+| Header          | Value              | Required |
+|-----------------|--------------------|----------|
+| `Authorization` | `Bearer <token>`   | ✅ Yes   |
+| `Content-Type`  | `application/json` | ✅ Yes   |
+
+### Path Parameters
+
+<ParamField path="id" type="integer" required>
+  The numeric ID of the monitor to update. This value must parse as a valid
+  integer — strings such as `"abc"` or floating-point values will cause a
+  `400 Invalid ID format` response.
+</ParamField>
+
+### Body Parameters
+
+Both fields are optional. Include only the ones you want to change.
+
+<ParamField body="name" type="string">
+  A new human-readable label for the monitor. Updating the name also changes
+  the lookup key used by `GET /api/v1/monitors/status/:site`.
+</ParamField>
+
+<ParamField body="url" type="string">
+  A new URL to assign to the monitor. OpsMind checks this value against every
+  other monitor in the system (excluding the current one). If another monitor
+  already uses this URL, the request is rejected with `409 Conflict`.
+</ParamField>
+
+### Curl Example
+
+```bash
+curl --request PATCH \
+  --url https://your-opsmind-host/api/v1/monitors/3 \
+  --header "Authorization: Bearer <your_jwt_token>" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "name": "payments-service-v2",
+    "url": "https://api.payments.internal/v2/health"
+  }'
+```
+
+---
+
+## Response
+
+### 200 — Success
+
+Returns a JSON envelope with the fully updated Monitor object inside `data`.
+
+```json
+{
+  "success": true,
+  "message": "Monitor updated successfully",
+  "data": {
+    "id": 3,
+    "url": "https://api.payments.internal/v2/health",
+    "name": "payments-service-v2",
+    "isActive": true,
+    "checkInterval": 300,
+    "lastStatus": "UP",
+    "createdAt": "2024-11-20T10:05:00.000Z",
+    "updatedAt": "2024-11-21T09:00:00.000Z"
+  }
+}
+```
+
+---
+
+## Error Responses
+
+### 400 — Invalid ID Format
+
+Returned when the `:id` path parameter cannot be parsed as an integer.
+
+```json
+{
+  "success": false,
+  "error": "Invalid ID format"
+}
+```
+
+### 404 — Monitor Not Found
+
+Returned when no monitor with the provided ID exists in the database. This response is surfaced from Prisma when the `update` operation targets a non-existent record.
+
+```json
+{
+  "success": false,
+  "error": "Internal server error"
+}
+```
+
+<Info>
+  OpsMind currently relies on Prisma's `P2025` record-not-found error to
+  surface 404-equivalent conditions during an update. If a monitor with the
+  given ID does not exist, the request will fail with a `500` response wrapping
+  the underlying Prisma error.
+</Info>
+
+### 409 — URL Already in Use
+
+Returned when the new `url` value is already registered on a **different** monitor. The current monitor's own URL is always excluded from the uniqueness check, so re-submitting the same URL as the current value will not trigger a conflict.
+
+```json
+{
+  "success": false,
+  "error": "Monitor with this URL already exists",
+  "code": "URL_DUPLICATED"
+}
+```
+
+### 401 — Unauthorized
+
+Returned when the `Authorization` header is missing, malformed, or the token has expired.
+
+```json
+{
+  "success": false,
+  "error": "Unauthorized"
+}
+```
+
+### 500 — Internal Server Error
+
+Returned for unexpected database or application errors.
+
+```json
+{
+  "success": false,
+  "error": "Internal server error"
+}
+```

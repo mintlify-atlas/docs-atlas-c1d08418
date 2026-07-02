@@ -1,0 +1,59 @@
+---
+title: "OpsMind: AI-Powered Microservice Monitoring Platform"
+sidebarTitle: "Introduction"
+description: "OpsMind monitors your HTTP services in real time, tracks availability trends, and automatically diagnoses incidents using Google Gemini AI."
+---
+
+OpsMind is an API-first microservice monitoring and observability platform built for backend engineers and platform teams who need reliable, intelligent visibility into their distributed services. It continuously pings your HTTP endpoints, records response codes and latency, evaluates availability trends, and — when something goes wrong — calls the Google Gemini AI to produce an automatic incident diagnosis complete with a probable cause and a recommended action. Whether you're running a handful of internal services or a sprawling microservice mesh, OpsMind gives you a single, structured API to register monitors, inspect health history, and respond to degradations before they become outages.
+
+## Core Capabilities
+
+<CardGroup cols={2}>
+  <Card title="Real-Time Health Checks" icon="heart-pulse">
+    OpsMind polls every registered monitor on a recurring schedule and records the HTTP status code, response time, and derived `ServiceStatus` (`UP`, `DEGRADED`, `DOWN`, or `PENDING`) for each check. Results are persisted to PostgreSQL via Prisma ORM and are immediately queryable through the REST API.
+  </Card>
+  <Card title="Trend Analysis" icon="chart-line">
+    Each check cycle evaluates recent log history to assign a `TrendStatus` to the service: `STABLE`, `RECOVERED`, `DROP_DETECTED`, or `OFFLINE`. Trend data surfaces gradual degradation patterns that a single point-in-time status check would miss.
+  </Card>
+  <Card title="AI Incident Diagnosis" icon="robot">
+    When OpsMind detects a significant incident, it forwards the monitor's log history to the Google Gemini API. Gemini returns a structured `AIInsight` containing a natural-language analysis, a technical suggestion, and a `CriticalityLevel` (`LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`) so on-call teams know exactly where to focus.
+  </Card>
+  <Card title="JWT-Secured API" icon="lock">
+    Every monitor management endpoint is protected by JWT authentication. Users register and log in through the `/api/v1/auth` routes, receive a signed token, and include it as a `Bearer` header on all subsequent requests — keeping your monitoring data private and access auditable.
+  </Card>
+</CardGroup>
+
+## Technology Stack
+
+| Technology | Role |
+|---|---|
+| **Node.js** | JavaScript runtime (ES Modules, v20) |
+| **Express** | HTTP API framework (v5) |
+| **Prisma ORM** | Type-safe database client and schema migrations |
+| **PostgreSQL** | Primary relational data store |
+| **node-cron** | Background scheduler for periodic health checks |
+| **Gemini API (`@google/genai`)** | Large-language-model AI for incident analysis |
+| **Docker / Docker Compose** | Containerisation and local orchestration |
+| **Swagger UI / OpenAPI 3.0** | Live interactive API documentation |
+
+## Interactive API Documentation
+
+OpsMind ships with a fully annotated Swagger UI available at the `/api-docs` path of any running instance. The UI lets you explore every endpoint, inspect request/response schemas, and execute calls directly from your browser — no separate HTTP client required.
+
+- **Local:** [http://localhost:3000/api-docs](http://localhost:3000/api-docs)
+- **Production:** [https://opsmind-e07b.onrender.com/api-docs](https://opsmind-e07b.onrender.com/api-docs)
+
+<Note>
+  OpsMind is deployed to production at **[https://opsmind-e07b.onrender.com](https://opsmind-e07b.onrender.com)**. The root path (`/`) automatically redirects to `/api-docs`, so visiting the base URL in a browser lands you straight in the interactive documentation.
+</Note>
+
+## Where to Go Next
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Deploy OpsMind locally with Docker Compose, register a user, and create your first monitor in under five minutes.
+  </Card>
+  <Card title="Architecture" icon="diagram-project" href="/concepts/architecture">
+    Dive into how the Express API, Prisma data layer, cron workers, and Gemini AI layer fit together.
+  </Card>
+</CardGroup>

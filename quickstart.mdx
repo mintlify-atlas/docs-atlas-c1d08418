@@ -1,47 +1,169 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Get Started with OpsMind in 5 Minutes"
+sidebarTitle: "Quickstart"
+description: "Deploy OpsMind locally with Docker Compose, register a user, obtain a JWT, and create your first monitor in under 5 minutes."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
-
-## Prerequisites
-
-Before you begin, you must have:
-
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
-
-## Get started
+By the end of this guide you will have a fully operational OpsMind instance running on your machine, a registered user account, a JWT token in hand, and a live monitor actively tracking an HTTP endpoint — all in under five minutes. The only external dependency beyond Docker is a free Google Gemini API key, which powers the AI-based incident diagnosis engine.
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
+  <Step title="Prerequisites">
+    Make sure the following tools are installed and available on your `PATH` before continuing:
+
+    | Requirement | Notes |
+    |---|---|
+    | **Git** | For cloning the repository |
+    | **Docker** | Engine v24 or newer recommended |
+    | **Docker Compose** | Included in Docker Desktop; use `docker compose` (v2 plugin) |
+    | **Gemini API key** | Free tier available — obtain one at [https://aistudio.google.com/](https://aistudio.google.com/) |
+
+    You do **not** need Node.js installed locally; everything runs inside Docker containers.
+  </Step>
+
+  <Step title="Clone the Repository">
+    Clone the OpsMind repository and change into the project directory:
 
     ```bash
-    npm install your-package
+    git clone https://github.com/LENINMORENO13/OpsMind.git && cd OpsMind
     ```
   </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+
+  <Step title="Configure Environment Variables">
+    Copy the provided example file to create your local `.env`:
 
     ```bash
-    your-cli init
+    cp .env.example .env
     ```
+
+    Open `.env` in your editor. It should look like this:
+
+    ```ini .env
+    # Servidor Express
+    PORT=3000
+
+    # Conexión a la Base de Datos (Prisma)
+    DATABASE_URL="postgresql://postgres:TU_CONTRASEÑA_AQUÍ@localhost:5432/opsmind_db?schema=public"
+
+    # Gemini AI (Análisis inteligente de incidentes)
+    GEMINI_API_KEY=tu_api_key_aqui
+    ```
+
+    Update each value as described below:
+
+    | Variable | What to set |
+    |---|---|
+    | `PORT` | Leave as `3000` unless that port is already taken on your machine. |
+    | `DATABASE_URL` | When running via Docker Compose the database host must be `db` (the Compose service name), not `localhost`. See the pre-configured value Docker Compose injects for the `api` service — you only need this file for local non-Docker runs. |
+    | `GEMINI_API_KEY` | Paste the API key you obtained from [Google AI Studio](https://aistudio.google.com/). This is the only value you **must** change before starting. |
+
+    <Note>
+      Docker Compose overrides `DATABASE_URL` and `JWT_SECRET` automatically for the `api` container (see `docker-compose.yml`). The `.env` file is primarily used for local development outside of Docker, but `GEMINI_API_KEY` is read from it by Compose via the `${GEMINI_API_KEY}` interpolation, so you must set it there.
+    </Note>
   </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+
+  <Step title="Start with Docker Compose">
+    Build the images and start both the PostgreSQL database and the API server:
 
     ```bash
-    your-cli start
+    docker compose up --build
     ```
+
+    Docker Compose will:
+    1. Pull the `postgres:15-alpine` image and start the `db` service.
+    2. Build the `api` image from the local `Dockerfile` (Node 20 Alpine).
+    3. Run `npx prisma db push` inside the container to apply the schema to PostgreSQL.
+    4. Start the Express server and the `node-cron` scheduler.
+
+    Once you see output similar to the following, the platform is ready:
+
+    ```
+    opsmind-api  | --- Monitoring System ---
+    opsmind-api  | Servidor corriendo en el puerto 3000
+    ```
+
+    | URL | Description |
+    |---|---|
+    | [http://localhost:3000](http://localhost:3000) | API root (redirects to Swagger UI) |
+    | [http://localhost:3000/api-docs](http://localhost:3000/api-docs) | Interactive Swagger documentation |
+    | `localhost:5433` | PostgreSQL (mapped from container port 5432) |
+  </Step>
+
+  <Step title="Register a User">
+    Create your account by posting to the auth registration endpoint:
+
+    <CodeGroup>
+      ```bash cURL
+      curl -X POST http://localhost:3000/api/v1/auth/register \
+        -H "Content-Type: application/json" \
+        -d '{
+          "email": "you@example.com",
+          "password": "your-secure-password"
+        }'
+      ```
+    </CodeGroup>
+
+    A successful response returns a `201` status with a JSON body confirming the new user was created.
+  </Step>
+
+  <Step title="Login and Obtain a JWT">
+    Log in with the credentials you just registered to receive a signed JWT:
+
+    <CodeGroup>
+      ```bash cURL
+      curl -X POST http://localhost:3000/api/v1/auth/login \
+        -H "Content-Type: application/json" \
+        -d '{
+          "email": "you@example.com",
+          "password": "your-secure-password"
+        }'
+      ```
+    </CodeGroup>
+
+    The response payload looks like this:
+
+    ```json Response
+    {
+      "data": {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+      }
+    }
+    ```
+
+    Copy the value of `data.token` — you'll include it as a `Bearer` token on every subsequent request to protected endpoints.
+  </Step>
+
+  <Step title="Create Your First Monitor">
+    Register the first HTTP service you want OpsMind to watch. Replace `<YOUR_TOKEN>` with the JWT from the previous step:
+
+    <CodeGroup>
+      ```bash cURL
+      curl -X POST http://localhost:3000/api/v1/monitors \
+        -H "Content-Type: application/json" \
+        -H "Authorization: Bearer <YOUR_TOKEN>" \
+        -d '{
+          "name": "My API",
+          "url": "https://opsmind-e07b.onrender.com"
+        }'
+      ```
+    </CodeGroup>
+
+    OpsMind records the monitor and immediately marks it `PENDING`. The background cron worker will perform the first health check within the next five minutes and update `lastStatus` to `UP`, `DEGRADED`, or `DOWN`.
+  </Step>
+
+  <Step title="Check the Status of All Monitors">
+    Retrieve the current health snapshot for every registered monitor:
+
+    <CodeGroup>
+      ```bash cURL
+      curl -X GET http://localhost:3000/api/v1/monitors/status/all \
+        -H "Authorization: Bearer <YOUR_TOKEN>"
+      ```
+    </CodeGroup>
+
+    The response lists each monitor alongside its `lastStatus`, latest `trend`, and the most recent check timestamp — giving you an at-a-glance view of your entire monitored fleet.
   </Step>
 </Steps>
 
 <Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
-
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
+  The fastest way to explore every available endpoint — including monitor history and AI insights — is the **Swagger UI** at [http://localhost:3000/api-docs](http://localhost:3000/api-docs). You can authorise directly in the UI using the **Authorize** button (paste your JWT there) and execute live requests without leaving your browser.
 </Tip>
